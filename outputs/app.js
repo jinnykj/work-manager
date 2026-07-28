@@ -24,7 +24,7 @@
   ];
   var INTERN_START_DATE = '2026-06-18';
   var INTERN_END_DATE = '2026-12-18';
-  var state = { projects: [], feedbacks: [], page: 'tasks', search: '', expanded: {}, memoExpanded: {}, subtaskMemoExpanded: {}, quickEditOpen: {}, feedbackExpanded: {}, manualOrder: { focus: false, later: false, hold: false, archived: false }, calendarMonth: '', dragProjectId: null, focusTarget: null };
+  var state = { projects: [], feedbacks: [], page: 'calendar', search: '', expanded: {}, memoExpanded: {}, subtaskMemoExpanded: {}, quickEditOpen: {}, feedbackExpanded: {}, manualOrder: { focus: false, later: false, hold: false, archived: false }, calendarMonth: '', dragProjectId: null, focusTarget: null };
   var els = {};
   var pendingConfirm = null;
   var toastTimer = null;
@@ -266,7 +266,7 @@
     } else if (state.page === 'calendar') {
       els.viewEyebrow.textContent = 'Calendar';
       els.viewTitle.textContent = '업무 캘린더';
-      els.viewSubcopy.textContent = '마감일이 있는 업무와 하위 업무를 월간 일정으로 확인합니다.';
+      els.viewSubcopy.textContent = '오늘 할 일 브리핑과 월간 업무 일정을 함께 확인합니다.';
       els.searchInput.placeholder = '캘린더 일정, 업무명, 태그 검색';
     } else {
       els.viewEyebrow.textContent = 'Work Board';
@@ -288,8 +288,71 @@
     els.calendarSummary.textContent = monthEvents.length + '개 일정 · 진행 중 ' + activeMonthEvents.length + '개';
     els.calendarResultCount.textContent = monthEvents.length + '개';
     els.calendarAgendaTitle.textContent = query ? '검색된 일정' : '이번 달 일정';
+    renderTodayBriefing(query);
     renderCalendarGrid(month, events);
     renderCalendarAgenda(monthEvents);
+  }
+
+  function renderTodayBriefing(query) {
+    var card = document.getElementById('todayBriefingCard');
+    if (!card) {
+      card = createElement('section', 'today-briefing-card');
+      card.id = 'todayBriefingCard';
+      card.setAttribute('aria-label', '오늘 업무 브리핑');
+      if (els.calendarPage.firstChild) els.calendarPage.insertBefore(card, els.calendarPage.firstChild);
+      else els.calendarPage.appendChild(card);
+    }
+    var items = getTodayBriefingEvents(query);
+    var today = todayStamp();
+    var overdueCount = items.filter(function (event) { return event.date < today; }).length;
+    var routineCount = items.filter(function (event) { return event.type === 'routine'; }).length;
+    var todayCount = items.length - overdueCount;
+    card.replaceChildren();
+    var head = createElement('div', 'today-briefing-head');
+    var copy = createElement('div', 'today-briefing-copy');
+    copy.appendChild(createElement('span', 'pixel-kicker', 'TODAY BRIEFING'));
+    copy.appendChild(createElement('h3', '', items.length ? '오늘 볼 업무 ' + items.length + '개' : '오늘은 바로 처리할 업무가 없습니다'));
+    copy.appendChild(createElement('p', '', formatDate(today) + ' 기준 · 오늘 ' + todayCount + '개 · 밀린 업무 ' + overdueCount + '개 · 반복 체크 ' + routineCount + '개'));
+    head.appendChild(copy);
+    var goToday = createElement('button', 'button secondary compact', '오늘로 이동');
+    goToday.type = 'button';
+    goToday.addEventListener('click', function () { state.calendarMonth = getCurrentMonthStamp(); render(); });
+    head.appendChild(goToday);
+    card.appendChild(head);
+    var list = createElement('div', 'today-briefing-list');
+    if (!items.length) {
+      list.appendChild(createElement('p', 'today-briefing-empty', '마감이 오늘이거나 지난 미완료 업무가 없고, 오늘 체크할 반복 업무도 없습니다.'));
+    } else {
+      items.forEach(function (event) { list.appendChild(buildTodayBriefingItem(event)); });
+    }
+    card.appendChild(list);
+  }
+
+  function buildTodayBriefingItem(event) {
+    var item = createElement('div', 'today-briefing-item status-' + event.status);
+    applyCalendarEventColor(item, event);
+    item.dataset.projectId = event.projectId;
+    if (event.taskId) item.dataset.subtaskId = event.taskId;
+    if (event.date < todayStamp()) item.classList.add('is-overdue');
+    makeCalendarEventInteractive(item, event);
+    var status = createElement('div', 'today-briefing-status');
+    status.appendChild(createElement('strong', '', getBriefingStatusText(event)));
+    status.appendChild(createElement('span', '', formatCalendarShortDate(event.date)));
+    var body = createElement('div', 'today-briefing-body');
+    body.appendChild(createElement('p', 'today-briefing-title', event.title));
+    body.appendChild(createElement('span', 'today-briefing-meta', getCalendarEventTypeLabel(event) + ' · ' + event.projectTitle));
+    if (event.type === 'routine') body.appendChild(buildRoutineCheckControl(event));
+    item.appendChild(status);
+    item.appendChild(body);
+    return item;
+  }
+
+  function getBriefingStatusText(event) {
+    if (event.type === 'routine') return '오늘 체크';
+    var diff = daysUntil(event.date);
+    if (diff < 0) return '밀림 D+' + Math.abs(diff);
+    if (diff === 0) return '오늘 마감';
+    return event.statusText || '확인';
   }
 
   function renderCalendarGrid(month, events) {
@@ -377,6 +440,34 @@
     return events.sort(function (a, b) { return dueStamp(a.date) - dueStamp(b.date) || a.done - b.done || a.title.localeCompare(b.title); });
   }
 
+  function getTodayBriefingEvents(query) {
+    var normalized = String(query || '').trim().toLowerCase();
+    var today = todayStamp();
+    var events = [];
+    state.projects.forEach(function (project) {
+      if (project.done || project.onHold) return;
+      if (project.dueMode === 'ongoing' && project.calendarRoutine && getRoutineDatesInMonth(project, today.slice(0, 7)).indexOf(today) >= 0 && !isOngoingChecked(project, today)) {
+        addCalendarEvent(events, buildRoutineCalendarEvent(project, today), normalized);
+      }
+      if (project.dueMode === 'date' && project.dueDate && project.dueDate <= today) {
+        addCalendarEvent(events, buildCalendarEvent(project.dueDate, 'project', project.title, project, null, '상위 업무', false), normalized);
+      }
+      project.subtasks.forEach(function (task) {
+        var due = getEffectiveSubtaskDue(task, project);
+        if (!task.done && due && due <= today) addCalendarEvent(events, buildCalendarEvent(due, 'subtask', task.title, project, task, task.dueDate ? '하위 업무' : '하위 업무 · 상위 기한', false), normalized);
+      });
+    });
+    return events.sort(function (a, b) {
+      return getBriefingSortRank(a) - getBriefingSortRank(b) || dueStamp(a.date) - dueStamp(b.date) || a.title.localeCompare(b.title);
+    });
+  }
+
+  function getBriefingSortRank(event) {
+    if (event.date < todayStamp()) return 0;
+    if (event.type !== 'routine') return 1;
+    return 2;
+  }
+
   function addCalendarEvent(events, event, query) {
     if (!query || matchesCalendarEvent(event, query)) events.push(event);
   }
@@ -407,27 +498,31 @@
 
   function buildOngoingCalendarEvents(project, month) {
     return getRoutineDatesInMonth(project, month).map(function (date) {
-      var checked = isOngoingChecked(project, date);
-      return {
-        date: date,
-        type: 'routine',
-        title: project.title,
-        projectTitle: project.title,
-        label: getRoutineScheduleLabel(project),
-        done: checked,
-        status: checked ? 'done' : 'timeline',
+      return buildRoutineCalendarEvent(project, date);
+    });
+  }
+
+  function buildRoutineCalendarEvent(project, date) {
+    var checked = isOngoingChecked(project, date);
+    return {
+      date: date,
+      type: 'routine',
+      title: project.title,
+      projectTitle: project.title,
+      label: getRoutineScheduleLabel(project),
+      done: checked,
+      status: checked ? 'done' : 'timeline',
       statusText: checked ? '체크 완료' : '체크 필요',
       note: project.note || '',
       requester: project.requester || '',
       color: getProjectColor(project),
       statusNote: project.statusNote || '',
-        relatedLinks: project.relatedLinks || '',
-        projectId: project.id,
-        taskId: '',
-        id: project.id + ':' + date,
-        routineDate: date
-      };
-    });
+      relatedLinks: project.relatedLinks || '',
+      projectId: project.id,
+      taskId: '',
+      id: project.id + ':' + date,
+      routineDate: date
+    };
   }
 
   function applyCalendarEventColor(element, event) {
@@ -830,7 +925,7 @@
     if (state.memoExpanded[project.id] && project.note) detail.appendChild(buildProjectMemo(project));
     if (project.subtasks.length === 0) { detail.appendChild(createElement('div', 'no-subtasks', '등록된 하위 업무가 없습니다.')); return detail; }
     var list = createElement('div', 'subtask-list');
-    project.subtasks.slice().sort(function (a, b) { return dueStamp(getEffectiveSubtaskDue(a, project)) - dueStamp(getEffectiveSubtaskDue(b, project)) || dateStamp(a.createdAt) - dateStamp(b.createdAt); }).forEach(function (task) { list.appendChild(buildSubtaskRow(project, task)); });
+    project.subtasks.slice().sort(function (a, b) { return compareSubtaskOrder(a, b, project); }).forEach(function (task) { list.appendChild(buildSubtaskRow(project, task)); });
     detail.appendChild(list);
     return detail;
   }
@@ -1436,6 +1531,12 @@
   function getProjectStateLabel(project) { if (project.done) return '완료'; if (project.onHold) return '보류'; return getImportanceLabel(project.importance); }
   function getProgress(project) { var total = project.subtasks.length; var done = project.subtasks.filter(function (task) { return task.done; }).length; return { total: total, done: done }; }
   function getDueModeLabel(mode) { if (mode === 'ongoing') return '상시 진행'; if (mode === 'subtask') return '하위 업무 일정 기준'; return '특정 마감일'; }
+  function compareSubtaskOrder(a, b, project) {
+    return createdDayStamp(b.createdAt) - createdDayStamp(a.createdAt) ||
+      dueStamp(getEffectiveSubtaskDue(a, project)) - dueStamp(getEffectiveSubtaskDue(b, project)) ||
+      dateStamp(b.createdAt) - dateStamp(a.createdAt) ||
+      a.title.localeCompare(b.title);
+  }
   function getRoutineScheduleLabel(project) {
     var schedule = normalizeRoutineSchedule(project.routineSchedule, project.createdAt, project.calendarRoutine);
     var names = ['일', '월', '화', '수', '목', '금', '토'];
@@ -1446,6 +1547,7 @@
   function earliestDueStamp(project) { var stamps = []; if (project.dueMode === 'date' && project.dueDate) stamps.push(dueStamp(project.dueDate)); project.subtasks.forEach(function (task) { var due = getEffectiveSubtaskDue(task, project); if (!task.done && due) stamps.push(dueStamp(due)); }); return stamps.length ? Math.min.apply(Math, stamps) : Number.POSITIVE_INFINITY; }
   function dueStamp(dateValue) { return dateValue ? new Date(dateValue + 'T00:00:00').getTime() : Number.POSITIVE_INFINITY; }
   function dateStamp(value) { return value ? new Date(value).getTime() : 0; }
+  function createdDayStamp(value) { var date = value ? new Date(value) : null; if (!date || Number.isNaN(date.getTime())) return 0; return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime(); }
   function daysUntilStamp(stamp) { var now = new Date(); var today = new Date(now.getFullYear(), now.getMonth(), now.getDate()); return Math.round((stamp - today.getTime()) / 86400000); }
   function daysUntil(dateValue) { var target = new Date(dateValue + 'T00:00:00'); var now = new Date(); var today = new Date(now.getFullYear(), now.getMonth(), now.getDate()); return Math.round((target.getTime() - today.getTime()) / 86400000); }
   function formatDate(value) { if (!value) return ''; var date = value.indexOf('T') >= 0 ? new Date(value) : new Date(value + 'T00:00:00'); if (Number.isNaN(date.getTime())) return ''; return date.getFullYear() + '.' + pad(date.getMonth() + 1) + '.' + pad(date.getDate()); }

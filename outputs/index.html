@@ -77,21 +77,21 @@
           <div class="stat-tile calm"><span>하위 완료</span><strong id="subtaskStat">0/0</strong></div>
         </section>
         <section class="split-board three-board" aria-live="polite">
-          <div class="active-stack">
+          <div class="dashboard-top-row">
             <div class="board-column active-column focus-column">
               <div class="section-bar"><h3>시간내서 해야 하는 것</h3><span id="focusResultCount">0개</span></div>
               <div class="task-list" id="focusTaskList" data-dashboard-group="focus"></div>
+            </div>
+            <div class="board-column later-column">
+              <div class="section-bar"><h3>시간나면 할 것</h3><span id="laterResultCount">0개</span></div>
+              <div class="task-list" id="laterTaskList" data-dashboard-group="later"></div>
             </div>
             <div class="board-column hold-column">
               <div class="section-bar"><h3>보류</h3><span id="holdResultCount">0개</span></div>
               <div class="task-list" id="holdTaskList" data-dashboard-group="hold"></div>
             </div>
           </div>
-          <div class="board-stack">
-            <div class="board-column later-column">
-              <div class="section-bar"><h3>시간나면 할 것</h3><span id="laterResultCount">0개</span></div>
-              <div class="task-list" id="laterTaskList" data-dashboard-group="later"></div>
-            </div>
+          <div class="dashboard-archive-row">
             <div class="board-column archived-column">
               <div class="section-bar"><h3>완료함</h3><span id="archiveResultCount">0개</span></div>
               <div class="task-list" id="archiveTaskList" data-dashboard-group="archived"></div>
