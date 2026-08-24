@@ -24,7 +24,8 @@
   ];
   var INTERN_START_DATE = '2026-06-18';
   var INTERN_END_DATE = '2026-12-18';
-  var state = { projects: [], feedbacks: [], page: 'calendar', search: '', expanded: {}, memoExpanded: {}, subtaskMemoExpanded: {}, quickEditOpen: {}, feedbackExpanded: {}, manualOrder: { focus: false, later: false, hold: false, archived: false }, calendarMonth: '', dragProjectId: null, focusTarget: null };
+  // Always open on the work board. The calendar remains available from the sidebar.
+  var state = { projects: [], feedbacks: [], page: 'tasks', search: '', expanded: {}, memoExpanded: {}, subtaskMemoExpanded: {}, quickEditOpen: {}, feedbackExpanded: {}, manualOrder: { focus: false, later: false, hold: false, archived: false }, calendarMonth: '', dragProjectId: null, focusTarget: null };
   var els = {};
   var pendingConfirm = null;
   var toastTimer = null;
