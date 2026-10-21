@@ -92,6 +92,12 @@
               <div class="task-list" id="holdTaskList" data-dashboard-group="hold"></div>
             </div>
           </div>
+          <div class="dashboard-repeat-row">
+            <div class="board-column recurring-column">
+              <div class="section-bar"><h3>반복 업무</h3><span id="recurringResultCount">0개</span></div>
+              <div class="task-list" id="recurringTaskList" data-dashboard-group="recurring"></div>
+            </div>
+          </div>
           <div class="dashboard-archive-row">
             <div class="board-column archived-column">
               <div class="section-bar"><h3>완료함</h3><span id="archiveResultCount">0개</span></div>
@@ -154,13 +160,15 @@
       <label class="field"><span>현재 상태</span><input id="projectStatusNote" type="text" maxlength="120" placeholder="예: 자료 대기, 진행 중, 검토 중, 피드백 요청"></label>
       <label class="field"><span>업무 준 사람</span><textarea id="projectRequester" rows="2" maxlength="240" placeholder="#Jeong ↵ #Min"></textarea><small class="field-hint">Enter로 여러 명을 나누면 같은 태그끼리 자동으로 묶입니다.</small><div class="tag-suggestions" id="projectRequesterSuggestions"></div></label>
       <label class="field"><span>진행 중요도</span><select id="projectImportance"><option value="focus">시간내서 해야 하는 것</option><option value="later">시간나면 할 것</option></select></label>
-      <label class="field"><span>마감 유형</span><select id="projectDeadlineMode"><option value="date">특정 마감일</option><option value="ongoing">상시 진행</option><option value="subtask">하위 업무 일정 기준</option></select></label>
+      <label class="field"><span>업무 유형</span><select id="projectDeadlineMode"><option value="date">특정 마감일</option><option value="ongoing">상시 진행</option><option value="routine">반복 업무</option><option value="subtask">하위 업무 일정 기준</option></select></label>
       <label class="field" id="projectDueField"><span>프로젝트 마감일</span><input id="projectDue" type="date"></label>
       <label class="field check-field is-hidden" id="projectRoutineField"><input id="projectCalendarRoutine" type="checkbox"><span>캘린더 반복 체크 사용</span><small class="field-hint">선택한 요일과 주기로 캘린더에 체크 항목을 표시합니다.</small></label>
       <div class="routine-options is-hidden" id="projectRoutineOptions">
         <label class="field"><span>반복 시작일</span><input id="projectRoutineStart" type="date"><small class="field-hint">격주 반복은 이 날짜가 포함된 주부터 계산합니다.</small></label>
-        <label class="field"><span>반복 주기</span><select id="projectRoutineInterval"><option value="1">매주</option><option value="2">격주</option></select></label>
-        <fieldset class="routine-weekday-field">
+        <label class="field"><span>반복 방식</span><select id="projectRoutineFrequency"><option value="weekly">매주</option><option value="monthly">매달</option></select></label>
+        <label class="field is-hidden" id="projectRoutineMonthdayField"><span>매달 반복 날짜</span><input id="projectRoutineMonthday" type="number" min="1" max="31"><small class="field-hint">해당 날짜가 없는 달에는 그 달의 마지막 날에 표시됩니다.</small></label>
+        <label class="field" id="projectRoutineIntervalField"><span>반복 주기</span><select id="projectRoutineInterval"><option value="1">매주</option><option value="2">격주</option></select></label>
+        <fieldset class="routine-weekday-field" id="projectRoutineWeekdayField">
           <legend>반복 날짜/요일</legend>
           <div class="weekday-options" id="projectRoutineWeekdays">
             <label><input type="checkbox" value="1" checked><span>월</span></label>
@@ -188,7 +196,19 @@
         <button class="icon-button" type="button" data-close-dialog="subtaskDialog" aria-label="닫기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg></button>
       </div>
       <label class="field"><span>하위 업무명</span><input id="subtaskTitle" type="text" maxlength="100" required placeholder="예: 정 피드백"></label>
-      <label class="field"><span>하위 업무 마감일</span><input id="subtaskDue" type="date"></label>
+      <label class="field" id="subtaskDueField"><span>하위 업무 마감일</span><input id="subtaskDue" type="date"></label>
+      <label class="field check-field"><input id="subtaskRoutine" type="checkbox"><span>반복 업무로 설정</span><small class="field-hint">반복 업무는 상단 체크리스트와 캘린더에 표시됩니다.</small></label>
+      <div class="routine-options is-hidden" id="subtaskRoutineOptions">
+        <label class="field"><span>반복 시작일</span><input id="subtaskRoutineStart" type="date"></label>
+        <label class="field"><span>반복 방식</span><select id="subtaskRoutineFrequency"><option value="weekly">매주</option><option value="monthly">매달</option></select></label>
+        <label class="field is-hidden" id="subtaskRoutineMonthdayField"><span>매달 반복 날짜</span><input id="subtaskRoutineMonthday" type="number" min="1" max="31"></label>
+        <fieldset class="routine-weekday-field" id="subtaskRoutineWeekdayField">
+          <legend>반복 요일</legend>
+          <div class="weekday-options" id="subtaskRoutineWeekdays">
+            <label><input type="checkbox" value="1" checked><span>월</span></label><label><input type="checkbox" value="2" checked><span>화</span></label><label><input type="checkbox" value="3" checked><span>수</span></label><label><input type="checkbox" value="4" checked><span>목</span></label><label><input type="checkbox" value="5" checked><span>금</span></label><label><input type="checkbox" value="6"><span>토</span></label><label><input type="checkbox" value="0"><span>일</span></label>
+          </div>
+        </fieldset>
+      </div>
       <label class="field"><span>관련 링크</span><textarea id="subtaskLinks" maxlength="1200" rows="3" placeholder="비워두면 기한은 상위 업무 마감일을 따라갑니다. 링크는 한 줄에 하나씩 입력하세요."></textarea></label>
       <label class="field"><span>메모</span><textarea id="subtaskNote" maxlength="800" rows="3" placeholder="이 하위 업무에서 기억할 내용을 적어두세요."></textarea></label>
       <div class="modal-actions"><button class="button secondary" type="button" data-close-dialog="subtaskDialog">취소</button><button class="button primary" type="submit">저장</button></div>

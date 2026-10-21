@@ -2418,6 +2418,25 @@ body {
   grid-template-columns: 1fr;
 }
 
+.dashboard-repeat-row {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 1fr;
+}
+
+.recurring-column {
+  border-color: #c4b5fd;
+  background: rgba(248, 245, 255, 0.94);
+}
+
+.recurring-column .section-bar h3 {
+  color: #6d28d9;
+}
+
+.project-item.is-recurring > .project-head > .check-input {
+  visibility: hidden;
+}
+
 @media (max-width: 960px) {
   .dashboard-top-row {
     grid-template-columns: 1fr;

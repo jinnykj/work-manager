@@ -25,7 +25,7 @@
   var INTERN_START_DATE = '2026-06-18';
   var INTERN_END_DATE = '2026-12-18';
   // Always open on the work board. The calendar remains available from the sidebar.
-  var state = { projects: [], feedbacks: [], page: 'tasks', search: '', expanded: {}, memoExpanded: {}, subtaskMemoExpanded: {}, quickEditOpen: {}, feedbackExpanded: {}, manualOrder: { focus: false, later: false, hold: false, archived: false }, calendarMonth: '', dragProjectId: null, focusTarget: null };
+  var state = { projects: [], feedbacks: [], page: 'tasks', search: '', expanded: {}, memoExpanded: {}, subtaskMemoExpanded: {}, quickEditOpen: {}, feedbackExpanded: {}, manualOrder: { focus: false, later: false, hold: false, recurring: false, archived: false }, calendarMonth: '', dragProjectId: null, focusTarget: null };
   var els = {};
   var pendingConfirm = null;
   var toastTimer = null;
@@ -42,7 +42,7 @@
   }
 
   function cacheElements() {
-    ['taskNavCount','calendarNavCount','feedbackNavCount','storageDot','storageStatus','viewEyebrow','viewTitle','viewSubcopy','searchInput','downloadCsv','newProjectBtn','tasksPage','calendarPage','feedbackPage','activeProjectStat','criticalStat','soonStat','subtaskStat','focusTaskList','laterTaskList','holdTaskList','archiveTaskList','focusResultCount','laterResultCount','holdResultCount','archiveResultCount','calendarMonthLabel','calendarSummary','calendarPrev','calendarToday','calendarNext','calendarGrid','calendarAgendaTitle','calendarResultCount','calendarAgendaList','projectDialog','projectForm','projectId','projectTitle','projectStatusNote','projectRequester','projectImportance','projectDeadlineMode','projectDueField','projectDue','projectRoutineField','projectCalendarRoutine','projectRoutineOptions','projectRoutineStart','projectRoutineInterval','projectRoutineWeekdays','projectLinks','projectNote','projectDialogTitle','subtaskDialog','subtaskForm','subtaskProjectId','subtaskId','subtaskTitle','subtaskDue','subtaskLinks','subtaskNote','subtaskDialogTitle','confirmDialog','confirmMessage','confirmCancel','confirmAccept','toast','feedbackForm','feedbackId','feedbackCategory','feedbackContent','feedbackFormTitle','feedbackCancelEdit','feedbackResultCount','feedbackList','projectRequesterSuggestions','feedbackCategorySuggestions'].forEach(function (id) { els[id] = document.getElementById(id); });
+    ['taskNavCount','calendarNavCount','feedbackNavCount','storageDot','storageStatus','viewEyebrow','viewTitle','viewSubcopy','searchInput','downloadCsv','newProjectBtn','tasksPage','calendarPage','feedbackPage','activeProjectStat','criticalStat','soonStat','subtaskStat','focusTaskList','laterTaskList','holdTaskList','recurringTaskList','archiveTaskList','focusResultCount','laterResultCount','holdResultCount','recurringResultCount','archiveResultCount','calendarMonthLabel','calendarSummary','calendarPrev','calendarToday','calendarNext','calendarGrid','calendarAgendaTitle','calendarResultCount','calendarAgendaList','projectDialog','projectForm','projectId','projectTitle','projectStatusNote','projectRequester','projectImportance','projectDeadlineMode','projectDueField','projectDue','projectRoutineField','projectCalendarRoutine','projectRoutineOptions','projectRoutineStart','projectRoutineFrequency','projectRoutineMonthdayField','projectRoutineMonthday','projectRoutineIntervalField','projectRoutineInterval','projectRoutineWeekdayField','projectRoutineWeekdays','projectLinks','projectNote','projectDialogTitle','subtaskDialog','subtaskForm','subtaskProjectId','subtaskId','subtaskTitle','subtaskDueField','subtaskDue','subtaskRoutine','subtaskRoutineOptions','subtaskRoutineStart','subtaskRoutineFrequency','subtaskRoutineMonthdayField','subtaskRoutineMonthday','subtaskRoutineWeekdayField','subtaskRoutineWeekdays','subtaskLinks','subtaskNote','subtaskDialogTitle','confirmDialog','confirmMessage','confirmCancel','confirmAccept','toast','feedbackForm','feedbackId','feedbackCategory','feedbackContent','feedbackFormTitle','feedbackCancelEdit','feedbackResultCount','feedbackList','projectRequesterSuggestions','feedbackCategorySuggestions'].forEach(function (id) { els[id] = document.getElementById(id); });
   }
 
   function bindEvents() {
@@ -59,6 +59,9 @@
     els.calendarToday.addEventListener('click', function () { state.calendarMonth = getCurrentMonthStamp(); render(); });
     els.projectDeadlineMode.addEventListener('change', updateDeadlineModeField);
     els.projectCalendarRoutine.addEventListener('change', updateDeadlineModeField);
+    els.projectRoutineFrequency.addEventListener('change', updateRoutineFrequencyFields);
+    els.subtaskRoutine.addEventListener('change', updateSubtaskRoutineFields);
+    els.subtaskRoutineFrequency.addEventListener('change', updateSubtaskRoutineFields);
     setupTagInput(els.projectRequester);
     setupTagInput(els.feedbackCategory);
     els.projectForm.addEventListener('submit', submitProjectForm);
@@ -77,7 +80,7 @@
   function loadScreenshotDemoState() {
     var now = new Date();
     var created = new Date(now.getTime() - 86400000 * 6).toISOString();
-    state.manualOrder = { focus: false, later: false, hold: false, archived: false };
+    state.manualOrder = { focus: false, later: false, hold: false, recurring: false, archived: false };
     state.expanded = { 'demo-project-1': true, 'demo-project-3': true };
     state.memoExpanded = { 'demo-project-1': true };
     state.quickEditOpen = {};
@@ -148,8 +151,8 @@
       dueMode: dueMode,
       importance: normalizeProjectImportance(project.importance || project.priority),
       dueDate: dueMode === 'date' ? project.dueDate || '' : '',
-      calendarRoutine: dueMode === 'ongoing' && Boolean(project.calendarRoutine),
-      routineSchedule: normalizeRoutineSchedule(project.routineSchedule, createdAt, dueMode === 'ongoing' && Boolean(project.calendarRoutine)),
+      calendarRoutine: dueMode === 'routine' || (dueMode === 'ongoing' && Boolean(project.calendarRoutine)),
+      routineSchedule: normalizeRoutineSchedule(project.routineSchedule, createdAt, dueMode === 'routine' || (dueMode === 'ongoing' && Boolean(project.calendarRoutine))),
       relatedLinks: normalizeLinksText(project.relatedLinks || project.links || ''),
       note: project.note || '',
       dailyChecks: normalizeDailyChecks(project.dailyChecks),
@@ -174,9 +177,13 @@
     var seen = {};
     weekdays = weekdays.filter(function (day) { if (seen[day]) return false; seen[day] = true; return true; }).sort(function (a, b) { return weekdaySortValue(a) - weekdaySortValue(b); });
     var interval = Number(source.intervalWeeks || source.interval || 1);
+    var startDay = Number((source.startDate || fallbackStart).slice(-2));
+    var monthDay = Number(source.monthDay || startDay || 1);
     return {
       startDate: /^\d{4}-\d{2}-\d{2}$/.test(source.startDate || '') ? source.startDate : fallbackStart,
       intervalWeeks: interval === 2 ? 2 : 1,
+      frequency: source.frequency === 'monthly' ? 'monthly' : 'weekly',
+      monthDay: Math.min(31, Math.max(1, monthDay)),
       weekdays: isEnabled ? weekdays : [1, 2, 3, 4, 5]
     };
   }
@@ -191,7 +198,7 @@
 
   function normalizeSubtask(task) {
     var createdAt = task.createdAt || new Date().toISOString();
-    return { id: task.id || createId(), title: task.title || '이름 없는 하위 업무', dueDate: task.dueDate || '', relatedLinks: normalizeLinksText(task.relatedLinks || task.links || ''), note: task.note || '', done: Boolean(task.done), completedAt: task.completedAt || null, createdAt: createdAt, updatedAt: task.updatedAt || createdAt };
+    return { id: task.id || createId(), title: task.title || '이름 없는 하위 업무', dueDate: task.dueDate || '', calendarRoutine: Boolean(task.calendarRoutine), routineSchedule: normalizeRoutineSchedule(task.routineSchedule, createdAt, Boolean(task.calendarRoutine)), dailyChecks: normalizeDailyChecks(task.dailyChecks), relatedLinks: normalizeLinksText(task.relatedLinks || task.links || ''), note: task.note || '', done: Boolean(task.done), completedAt: task.completedAt || null, createdAt: createdAt, updatedAt: task.updatedAt || createdAt };
   }
 
   function normalizeDailyChecks(value) {
@@ -249,9 +256,10 @@
   function renderShell() {
     var activeCount = state.projects.filter(function (project) { return getProjectGroup(project) === 'active'; }).length;
     var holdCount = state.projects.filter(function (project) { return getProjectGroup(project) === 'hold'; }).length;
+    var recurringCount = state.projects.filter(function (project) { return getProjectGroup(project) === 'recurring'; }).length;
     var archiveCount = state.projects.filter(function (project) { return getProjectGroup(project) === 'archived'; }).length;
     var calendarCount = getCalendarEvents('', state.calendarMonth || getCurrentMonthStamp()).filter(function (event) { return !event.done; }).length;
-    els.taskNavCount.textContent = activeCount + '/' + holdCount + '/' + archiveCount;
+    els.taskNavCount.textContent = activeCount + '/' + holdCount + '/' + recurringCount + '/' + archiveCount;
     els.calendarNavCount.textContent = String(calendarCount);
     els.feedbackNavCount.textContent = String(state.feedbacks.length);
     document.querySelectorAll('[data-page]').forEach(function (button) { button.classList.toggle('is-active', button.getAttribute('data-page') === state.page); });
@@ -426,13 +434,16 @@
     var calendarMonth = month || state.calendarMonth || getCurrentMonthStamp();
     var events = [];
     state.projects.forEach(function (project) {
-      if (!project.done && !project.onHold && project.dueMode === 'ongoing' && project.calendarRoutine) {
+      if (!project.done && !project.onHold && (isRecurringProject(project) || (project.dueMode === 'ongoing' && project.calendarRoutine))) {
         buildOngoingCalendarEvents(project, calendarMonth).forEach(function (event) { addCalendarEvent(events, event, normalized); });
       }
       if (project.dueMode === 'date' && project.dueDate) {
         addCalendarEvent(events, buildCalendarEvent(project.dueDate, 'project', project.title, project, null, '상위 업무', project.done), normalized);
       }
       project.subtasks.forEach(function (task) {
+        if (!project.done && !project.onHold && !task.done && task.calendarRoutine) {
+          getRoutineDatesInMonth(task, calendarMonth).forEach(function (date) { addCalendarEvent(events, buildRoutineCalendarEvent(project, date, task), normalized); });
+        }
         var due = getEffectiveSubtaskDue(task, project);
         if (!due) return;
         addCalendarEvent(events, buildCalendarEvent(due, 'subtask', task.title, project, task, task.dueDate ? '하위 업무' : '하위 업무 · 상위 기한', task.done || project.done), normalized);
@@ -447,13 +458,16 @@
     var events = [];
     state.projects.forEach(function (project) {
       if (project.done || project.onHold) return;
-      if (project.dueMode === 'ongoing' && project.calendarRoutine && getRoutineDatesInMonth(project, today.slice(0, 7)).indexOf(today) >= 0 && !isOngoingChecked(project, today)) {
+      if ((isRecurringProject(project) || (project.dueMode === 'ongoing' && project.calendarRoutine)) && getRoutineDatesInMonth(project, today.slice(0, 7)).indexOf(today) >= 0 && !isOngoingChecked(project, today)) {
         addCalendarEvent(events, buildRoutineCalendarEvent(project, today), normalized);
       }
       if (project.dueMode === 'date' && project.dueDate && project.dueDate <= today) {
         addCalendarEvent(events, buildCalendarEvent(project.dueDate, 'project', project.title, project, null, '상위 업무', false), normalized);
       }
       project.subtasks.forEach(function (task) {
+        if (!task.done && task.calendarRoutine && getRoutineDatesInMonth(task, today.slice(0, 7)).indexOf(today) >= 0 && !isOngoingChecked(task, today)) {
+          addCalendarEvent(events, buildRoutineCalendarEvent(project, today, task), normalized);
+        }
         var due = getEffectiveSubtaskDue(task, project);
         if (!task.done && due && due <= today) addCalendarEvent(events, buildCalendarEvent(due, 'subtask', task.title, project, task, task.dueDate ? '하위 업무' : '하위 업무 · 상위 기한', false), normalized);
       });
@@ -503,25 +517,26 @@
     });
   }
 
-  function buildRoutineCalendarEvent(project, date) {
-    var checked = isOngoingChecked(project, date);
+  function buildRoutineCalendarEvent(project, date, task) {
+    var source = task || project;
+    var checked = isOngoingChecked(source, date);
     return {
       date: date,
       type: 'routine',
-      title: project.title,
+      title: task ? task.title : project.title,
       projectTitle: project.title,
-      label: getRoutineScheduleLabel(project),
+      label: getRoutineScheduleLabel(source),
       done: checked,
       status: checked ? 'done' : 'timeline',
       statusText: checked ? '체크 완료' : '체크 필요',
-      note: project.note || '',
+      note: task ? task.note || '' : project.note || '',
       requester: project.requester || '',
       color: getProjectColor(project),
       statusNote: project.statusNote || '',
-      relatedLinks: project.relatedLinks || '',
+      relatedLinks: task ? task.relatedLinks || project.relatedLinks || '' : project.relatedLinks || '',
       projectId: project.id,
-      taskId: '',
-      id: project.id + ':' + date,
+      taskId: task ? task.id : '',
+      id: project.id + ':' + (task ? task.id + ':' : '') + date,
       routineDate: date
     };
   }
@@ -530,19 +545,27 @@
     applyProjectColorVars(element, event.color || getProjectColor(findProject(event.projectId) || {}));
   }
 
-  function getRoutineDatesInMonth(project, month) {
-    var schedule = normalizeRoutineSchedule(project.routineSchedule, project.createdAt, project.calendarRoutine);
-    var createdDate = project.createdAt ? project.createdAt.slice(0, 10) : '';
+  function getRoutineDatesInMonth(item, month) {
+    var schedule = normalizeRoutineSchedule(item.routineSchedule, item.createdAt, item.calendarRoutine);
+    var createdDate = item.createdAt ? item.createdAt.slice(0, 10) : '';
     var startDate = maxDateString(createdDate, schedule.startDate);
     var first = parseMonthStamp(month);
     var dates = [];
     var date = new Date(first.getFullYear(), first.getMonth(), 1);
     while (date.getMonth() === first.getMonth()) {
       var stamp = dateToStamp(date);
-      if ((!startDate || stamp >= startDate) && schedule.weekdays.indexOf(date.getDay()) >= 0 && matchesRoutineInterval(date, schedule)) dates.push(stamp);
+      if ((!startDate || stamp >= startDate) && matchesRoutineDate(date, schedule)) dates.push(stamp);
       date.setDate(date.getDate() + 1);
     }
     return dates;
+  }
+
+  function matchesRoutineDate(date, schedule) {
+    if (schedule.frequency === 'monthly') {
+      var lastDay = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
+      return date.getDate() === Math.min(schedule.monthDay, lastDay);
+    }
+    return schedule.weekdays.indexOf(date.getDay()) >= 0 && matchesRoutineInterval(date, schedule);
   }
 
   function matchesRoutineInterval(date, schedule) {
@@ -576,7 +599,7 @@
 
   function getCalendarEventTypeLabel(event) {
     if (event.type === 'project') return '상위';
-    if (event.type === 'routine') return '상시';
+    if (event.type === 'routine') return event.taskId ? '하위 반복' : '반복';
     return '하위';
   }
 
@@ -591,22 +614,25 @@
     control.addEventListener('keydown', function (domEvent) { domEvent.stopPropagation(); });
     checkbox.addEventListener('change', function (domEvent) {
       domEvent.stopPropagation();
-      toggleRoutineCheck(event.projectId, event.date, checkbox.checked);
+      toggleRoutineCheck(event.projectId, event.taskId, event.date, checkbox.checked);
     });
     control.appendChild(checkbox);
     control.appendChild(text);
     return control;
   }
 
-  function toggleRoutineCheck(projectId, date, isDone) {
+  function toggleRoutineCheck(projectId, taskId, date, isDone) {
     var project = findProject(projectId);
     if (!project) return;
-    if (!project.dailyChecks) project.dailyChecks = {};
+    var item = taskId ? project.subtasks.find(function (task) { return task.id === taskId; }) : project;
+    if (!item) return;
+    if (!item.dailyChecks) item.dailyChecks = {};
     var now = new Date().toISOString();
-    if (isDone) project.dailyChecks[date] = now;
-    else delete project.dailyChecks[date];
+    if (isDone) item.dailyChecks[date] = now;
+    else delete item.dailyChecks[date];
+    item.updatedAt = now;
     project.updatedAt = now;
-    saveState(isDone ? '상시 진행 체크를 완료했습니다.' : '상시 진행 체크를 해제했습니다.');
+    saveState(isDone ? '반복 업무를 완료 체크했습니다.' : '반복 업무 체크를 해제했습니다.');
     render();
   }
 
@@ -664,20 +690,56 @@
 
   function renderTaskPage() {
     renderInternProgress();
+    renderTodayRoutineChecklist();
     updateStats();
     var query = state.search.trim().toLowerCase();
     var focus = getProjectList('focus', query);
     var later = getProjectList('later', query);
     var hold = getProjectList('hold', query);
+    var recurring = getProjectList('recurring', query);
     var archived = getProjectList('archived', query);
     els.focusResultCount.textContent = focus.length + '개';
     els.laterResultCount.textContent = later.length + '개';
     els.holdResultCount.textContent = hold.length + '개';
+    els.recurringResultCount.textContent = recurring.length + '개';
     els.archiveResultCount.textContent = archived.length + '개';
     renderProjectList(els.focusTaskList, focus, '시간내서 해야 하는 업무가 없습니다.');
     renderProjectList(els.laterTaskList, later, '시간나면 할 업무가 없습니다.');
     renderProjectList(els.holdTaskList, hold, '보류 중인 업무가 없습니다.');
+    renderProjectList(els.recurringTaskList, recurring, '등록된 반복 업무가 없습니다.');
     renderProjectList(els.archiveTaskList, archived, '완료된 업무가 없습니다.');
+  }
+
+  function renderTodayRoutineChecklist() {
+    var card = document.getElementById('todayRoutineChecklist');
+    if (!card) {
+      card = createElement('section', 'today-briefing-card');
+      card.id = 'todayRoutineChecklist';
+      card.setAttribute('aria-label', '오늘의 반복 업무');
+      var stats = els.tasksPage.querySelector('.stats-grid');
+      if (stats) els.tasksPage.insertBefore(card, stats); else els.tasksPage.appendChild(card);
+    }
+    var today = todayStamp();
+    var items = [];
+    state.projects.forEach(function (project) {
+      if (project.done || project.onHold) return;
+      if (isRecurringProject(project) && getRoutineDatesInMonth(project, today.slice(0, 7)).indexOf(today) >= 0) items.push(buildRoutineCalendarEvent(project, today));
+      project.subtasks.forEach(function (task) {
+        if (!task.done && task.calendarRoutine && getRoutineDatesInMonth(task, today.slice(0, 7)).indexOf(today) >= 0) items.push(buildRoutineCalendarEvent(project, today, task));
+      });
+    });
+    card.replaceChildren();
+    var head = createElement('div', 'today-briefing-head');
+    var copy = createElement('div', 'today-briefing-copy');
+    copy.appendChild(createElement('span', 'pixel-kicker', 'TODAY ROUTINE'));
+    copy.appendChild(createElement('h3', '', items.length ? '오늘의 반복 업무 ' + items.length + '개' : '오늘 체크할 반복 업무가 없습니다'));
+    copy.appendChild(createElement('p', '', formatDate(today) + ' 기준 · 체크하면 오늘 일정만 완료 처리됩니다.'));
+    head.appendChild(copy);
+    card.appendChild(head);
+    var list = createElement('div', 'today-briefing-list');
+    if (!items.length) list.appendChild(createElement('p', 'today-briefing-empty', '오늘 예정된 반복 업무가 없습니다.'));
+    else items.forEach(function (item) { list.appendChild(buildTodayBriefingItem(item)); });
+    card.appendChild(list);
   }
 
   function renderInternProgress() {
@@ -741,14 +803,20 @@
 
   function getProjectGroup(project) {
     if (project.done) return 'archived';
+    if (isRecurringProject(project)) return 'recurring';
     if (project.onHold) return 'hold';
     return 'active';
   }
 
   function getProjectListGroup(project) {
     if (project.done) return 'archived';
+    if (isRecurringProject(project)) return 'recurring';
     if (project.onHold) return 'hold';
     return getActiveImportanceGroup(project);
+  }
+
+  function isRecurringProject(project) {
+    return project.dueMode === 'routine';
   }
 
   function getActiveImportanceGroup(project) {
@@ -830,6 +898,7 @@
     var urgencyClass = getProjectUrgencyClass(project);
     var isOpen = Boolean(state.expanded[project.id]);
     var article = createElement('article', 'project-item status-' + status.level);
+    if (isRecurringProject(project)) article.classList.add('is-recurring');
     article.dataset.projectId = project.id;
     applyProjectCardColor(article, project);
     if (urgencyClass) article.classList.add(urgencyClass);
@@ -851,7 +920,7 @@
     dragHandle.addEventListener('dragstart', function (event) { event.stopPropagation(); startProjectDrag(event, project.id); });
     dragHandle.addEventListener('dragend', clearProjectDragState);
     var checkbox = createElement('input', 'check-input');
-    checkbox.type = 'checkbox'; checkbox.checked = project.done; checkbox.setAttribute('aria-label', project.title + ' 완료 처리');
+    checkbox.type = 'checkbox'; checkbox.checked = project.done; checkbox.disabled = isRecurringProject(project); checkbox.setAttribute('aria-label', isRecurringProject(project) ? project.title + ' 반복 업무는 오늘 체크리스트에서 완료 처리' : project.title + ' 완료 처리');
     checkbox.addEventListener('change', function () { toggleProject(project.id, checkbox.checked); });
     var toggle = createElement('button', 'project-toggle');
     toggle.type = 'button'; toggle.setAttribute('aria-expanded', String(isOpen));
@@ -1034,7 +1103,7 @@
     var body = createElement('div', 'project-copy');
     var titleRow = createElement('div', 'title-row'); titleRow.appendChild(createElement('p', 'subtask-title', task.title)); titleRow.appendChild(buildDueBadge(task, project)); body.appendChild(titleRow);
     appendLinks(body, task.relatedLinks);
-    var meta = createElement('div', 'meta-row'); meta.appendChild(createElement('span', '', '등록일 ' + formatDate(task.createdAt))); if (!task.dueDate && getEffectiveSubtaskDue(task, project)) meta.appendChild(createElement('span', '', '상위 업무 기한 자동 적용')); if (task.completedAt) meta.appendChild(createElement('span', '', '완료일 ' + formatDate(task.completedAt))); body.appendChild(meta);
+    var meta = createElement('div', 'meta-row'); meta.appendChild(createElement('span', '', '등록일 ' + formatDate(task.createdAt))); if (task.calendarRoutine) meta.appendChild(createElement('span', '', getRoutineScheduleLabel(task))); else if (!task.dueDate && getEffectiveSubtaskDue(task, project)) meta.appendChild(createElement('span', '', '상위 업무 기한 자동 적용')); if (task.completedAt) meta.appendChild(createElement('span', '', '완료일 ' + formatDate(task.completedAt))); body.appendChild(meta);
     if (task.note) body.appendChild(buildSubtaskMemo(project.id, task));
     var actions = createElement('div', 'subtask-actions');
     var editButton = iconButton('edit', '하위 업무 수정'); editButton.addEventListener('click', function () { openSubtaskDialog(project.id, task); }); actions.appendChild(editButton);
@@ -1187,7 +1256,8 @@
   function updateDeadlineModeField() {
     var isDateMode = els.projectDeadlineMode.value === 'date';
     var isOngoingMode = els.projectDeadlineMode.value === 'ongoing';
-    var showRoutineOptions = isOngoingMode && els.projectCalendarRoutine.checked;
+    var isRoutineMode = els.projectDeadlineMode.value === 'routine';
+    var showRoutineOptions = isRoutineMode || (isOngoingMode && els.projectCalendarRoutine.checked);
     els.projectDueField.classList.toggle('is-hidden', !isDateMode);
     els.projectDue.disabled = !isDateMode;
     els.projectRoutineField.classList.toggle('is-hidden', !isOngoingMode);
@@ -1197,13 +1267,26 @@
     els.projectRoutineInterval.disabled = !showRoutineOptions;
     getRoutineWeekdayInputs().forEach(function (input) { input.disabled = !showRoutineOptions; });
     if (!isOngoingMode) els.projectCalendarRoutine.checked = false;
+    if (isRoutineMode) els.projectCalendarRoutine.checked = true;
     if (showRoutineOptions && !els.projectRoutineStart.value) els.projectRoutineStart.value = todayStamp();
+    updateRoutineFrequencyFields();
   }
   function setRoutineScheduleInputs(schedule) {
     els.projectRoutineStart.value = schedule.startDate || todayStamp();
+    els.projectRoutineFrequency.value = schedule.frequency || 'weekly';
+    els.projectRoutineMonthday.value = String(schedule.monthDay || Number((schedule.startDate || todayStamp()).slice(-2)));
     els.projectRoutineInterval.value = String(schedule.intervalWeeks || 1);
     var weekdays = schedule.weekdays || [1, 2, 3, 4, 5];
     getRoutineWeekdayInputs().forEach(function (input) { input.checked = weekdays.indexOf(Number(input.value)) >= 0; });
+  }
+  function updateRoutineFrequencyFields() {
+    var isMonthly = els.projectRoutineFrequency.value === 'monthly';
+    els.projectRoutineMonthdayField.classList.toggle('is-hidden', !isMonthly);
+    els.projectRoutineMonthday.disabled = !isMonthly;
+    els.projectRoutineIntervalField.classList.toggle('is-hidden', isMonthly);
+    els.projectRoutineInterval.disabled = isMonthly;
+    els.projectRoutineWeekdayField.classList.toggle('is-hidden', isMonthly);
+    getRoutineWeekdayInputs().forEach(function (input) { input.disabled = isMonthly || els.projectRoutineOptions.classList.contains('is-hidden'); });
   }
   function getRoutineWeekdayInputs() {
     return Array.prototype.slice.call(els.projectRoutineWeekdays ? els.projectRoutineWeekdays.querySelectorAll('input[type="checkbox"]') : []);
@@ -1211,7 +1294,7 @@
   function readRoutineScheduleFromForm(createdAt) {
     var weekdays = getRoutineWeekdayInputs().filter(function (input) { return input.checked; }).map(function (input) { return Number(input.value); });
     if (!weekdays.length) weekdays = [1, 2, 3, 4, 5];
-    return normalizeRoutineSchedule({ startDate: els.projectRoutineStart.value || (createdAt ? createdAt.slice(0, 10) : todayStamp()), intervalWeeks: Number(els.projectRoutineInterval.value), weekdays: weekdays }, createdAt || new Date().toISOString(), true);
+    return normalizeRoutineSchedule({ startDate: els.projectRoutineStart.value || (createdAt ? createdAt.slice(0, 10) : todayStamp()), frequency: els.projectRoutineFrequency.value, monthDay: Number(els.projectRoutineMonthday.value), intervalWeeks: Number(els.projectRoutineInterval.value), weekdays: weekdays }, createdAt || new Date().toISOString(), true);
   }
   function submitProjectForm(event) {
     event.preventDefault();
@@ -1221,7 +1304,7 @@
     var importance = normalizeProjectImportance(els.projectImportance.value);
     var dueMode = els.projectDeadlineMode.value;
     var dueDate = dueMode === 'date' ? els.projectDue.value : '';
-    var calendarRoutine = dueMode === 'ongoing' && els.projectCalendarRoutine.checked;
+    var calendarRoutine = dueMode === 'routine' || (dueMode === 'ongoing' && els.projectCalendarRoutine.checked);
     var id = els.projectId.value;
     if (id) {
       var project = findProject(id);
@@ -1247,8 +1330,51 @@
     }
     closeDialog(els.projectDialog); render();
   }
-  function openSubtaskDialog(projectId, task) { var isEdit = Boolean(task); els.subtaskDialogTitle.textContent = isEdit ? '하위 업무 수정' : '하위 업무 추가'; els.subtaskProjectId.value = projectId; els.subtaskId.value = isEdit ? task.id : ''; els.subtaskTitle.value = isEdit ? task.title : ''; els.subtaskDue.value = isEdit ? task.dueDate || '' : ''; els.subtaskLinks.value = isEdit ? task.relatedLinks || '' : ''; els.subtaskNote.value = isEdit ? task.note || '' : ''; openDialog(els.subtaskDialog); els.subtaskTitle.focus(); }
-  function submitSubtaskForm(event) { event.preventDefault(); var project = findProject(els.subtaskProjectId.value); var title = els.subtaskTitle.value.trim(); if (!project || !title) { showToast('하위 업무명을 입력하세요.'); return; } var now = new Date().toISOString(); var subtaskId = els.subtaskId.value; var note = els.subtaskNote.value.trim(); if (subtaskId) { var task = project.subtasks.find(function (item) { return item.id === subtaskId; }); if (task) { task.title = title; task.dueDate = els.subtaskDue.value; task.relatedLinks = normalizeLinksText(els.subtaskLinks.value); task.note = note; task.updatedAt = now; } saveState('하위 업무를 수정했습니다.'); } else { var newTask = { id: createId(), title: title, dueDate: els.subtaskDue.value, relatedLinks: normalizeLinksText(els.subtaskLinks.value), note: note, done: false, completedAt: null, createdAt: now, updatedAt: now }; project.subtasks.push(newTask); if (note) state.subtaskMemoExpanded[newTask.id] = true; state.expanded[project.id] = true; saveState('하위 업무를 추가했습니다.'); } project.updatedAt = now; closeDialog(els.subtaskDialog); render(); }
+  function openSubtaskDialog(projectId, task) {
+    var isEdit = Boolean(task);
+    var schedule = normalizeRoutineSchedule(isEdit ? task.routineSchedule : null, isEdit ? task.createdAt : new Date().toISOString(), isEdit && Boolean(task.calendarRoutine));
+    els.subtaskDialogTitle.textContent = isEdit ? '하위 업무 수정' : '하위 업무 추가';
+    els.subtaskProjectId.value = projectId; els.subtaskId.value = isEdit ? task.id : '';
+    els.subtaskTitle.value = isEdit ? task.title : ''; els.subtaskDue.value = isEdit ? task.dueDate || '' : '';
+    els.subtaskRoutine.checked = isEdit && Boolean(task.calendarRoutine);
+    els.subtaskRoutineStart.value = schedule.startDate || todayStamp();
+    els.subtaskRoutineFrequency.value = schedule.frequency || 'weekly';
+    els.subtaskRoutineMonthday.value = String(schedule.monthDay || Number((schedule.startDate || todayStamp()).slice(-2)));
+    getSubtaskRoutineWeekdayInputs().forEach(function (input) { input.checked = schedule.weekdays.indexOf(Number(input.value)) >= 0; });
+    els.subtaskLinks.value = isEdit ? task.relatedLinks || '' : ''; els.subtaskNote.value = isEdit ? task.note || '' : '';
+    updateSubtaskRoutineFields(); openDialog(els.subtaskDialog); els.subtaskTitle.focus();
+  }
+  function getSubtaskRoutineWeekdayInputs() { return Array.prototype.slice.call(els.subtaskRoutineWeekdays.querySelectorAll('input[type="checkbox"]')); }
+  function updateSubtaskRoutineFields() {
+    var enabled = els.subtaskRoutine.checked;
+    var monthly = els.subtaskRoutineFrequency.value === 'monthly';
+    els.subtaskDueField.classList.toggle('is-hidden', enabled);
+    els.subtaskDue.disabled = enabled;
+    if (enabled) els.subtaskDue.value = '';
+    els.subtaskRoutineOptions.classList.toggle('is-hidden', !enabled);
+    els.subtaskRoutineMonthdayField.classList.toggle('is-hidden', !enabled || !monthly);
+    els.subtaskRoutineWeekdayField.classList.toggle('is-hidden', !enabled || monthly);
+    els.subtaskRoutineStart.disabled = !enabled; els.subtaskRoutineFrequency.disabled = !enabled; els.subtaskRoutineMonthday.disabled = !enabled || !monthly;
+    getSubtaskRoutineWeekdayInputs().forEach(function (input) { input.disabled = !enabled || monthly; });
+  }
+  function readSubtaskRoutineSchedule(createdAt) {
+    var weekdays = getSubtaskRoutineWeekdayInputs().filter(function (input) { return input.checked; }).map(function (input) { return Number(input.value); });
+    return normalizeRoutineSchedule({ startDate: els.subtaskRoutineStart.value || todayStamp(), frequency: els.subtaskRoutineFrequency.value, monthDay: Number(els.subtaskRoutineMonthday.value), weekdays: weekdays }, createdAt, true);
+  }
+  function submitSubtaskForm(event) {
+    event.preventDefault(); var project = findProject(els.subtaskProjectId.value); var title = els.subtaskTitle.value.trim();
+    if (!project || !title) { showToast('하위 업무명을 입력하세요.'); return; }
+    var now = new Date().toISOString(); var subtaskId = els.subtaskId.value; var note = els.subtaskNote.value.trim(); var routine = els.subtaskRoutine.checked;
+    if (subtaskId) {
+      var task = project.subtasks.find(function (item) { return item.id === subtaskId; });
+      if (task) { task.title = title; task.dueDate = routine ? '' : els.subtaskDue.value; task.calendarRoutine = routine; task.routineSchedule = routine ? readSubtaskRoutineSchedule(task.createdAt) : normalizeRoutineSchedule(null, task.createdAt, false); task.relatedLinks = normalizeLinksText(els.subtaskLinks.value); task.note = note; task.updatedAt = now; }
+      saveState('하위 업무를 수정했습니다.');
+    } else {
+      var newTask = { id: createId(), title: title, dueDate: routine ? '' : els.subtaskDue.value, calendarRoutine: routine, routineSchedule: routine ? readSubtaskRoutineSchedule(now) : normalizeRoutineSchedule(null, now, false), dailyChecks: {}, relatedLinks: normalizeLinksText(els.subtaskLinks.value), note: note, done: false, completedAt: null, createdAt: now, updatedAt: now };
+      project.subtasks.push(newTask); if (note) state.subtaskMemoExpanded[newTask.id] = true; state.expanded[project.id] = true; saveState('하위 업무를 추가했습니다.');
+    }
+    project.updatedAt = now; closeDialog(els.subtaskDialog); render();
+  }
   function toggleProject(projectId, isDone) { var project = findProject(projectId); if (!project) return; var now = new Date().toISOString(); project.done = isDone; project.onHold = false; project.completedAt = isDone ? now : null; project.updatedAt = now; project.order = getNextOrder(getProjectListGroup(project)); saveState(isDone ? '완료함으로 이동했습니다.' : '진행 중으로 되돌렸습니다.'); render(); }
   function toggleProjectHold(projectId) {
     var project = findProject(projectId);
@@ -1274,12 +1400,12 @@
   }
 
   function normalizeManualOrderPreference(value, legacyManual) {
-    if (value && typeof value === 'object') return { focus: Boolean(value.focus || value.active), later: Boolean(value.later), hold: Boolean(value.hold), archived: Boolean(value.archived) };
-    return { focus: Boolean(legacyManual), later: false, hold: false, archived: false };
+    if (value && typeof value === 'object') return { focus: Boolean(value.focus || value.active), later: Boolean(value.later), hold: Boolean(value.hold), recurring: Boolean(value.recurring), archived: Boolean(value.archived) };
+    return { focus: Boolean(legacyManual), later: false, hold: false, recurring: false, archived: false };
   }
 
   function setupDashboardDropZones() {
-    ['focusTaskList','laterTaskList','holdTaskList','archiveTaskList'].forEach(function (id) {
+    ['focusTaskList','laterTaskList','holdTaskList','recurringTaskList','archiveTaskList'].forEach(function (id) {
       var list = els[id];
       if (!list) return;
       list.addEventListener('dragover', function (event) { handleTaskListDragOver(event, list.dataset.dashboardGroup); });
@@ -1362,7 +1488,7 @@
   }
 
   function getTaskListForGroup(groupName) {
-    var map = { focus: 'focusTaskList', later: 'laterTaskList', hold: 'holdTaskList', archived: 'archiveTaskList' };
+    var map = { focus: 'focusTaskList', later: 'laterTaskList', hold: 'holdTaskList', recurring: 'recurringTaskList', archived: 'archiveTaskList' };
     return els[map[groupName]];
   }
 
@@ -1370,6 +1496,7 @@
     var source = findProject(sourceId);
     if (!source || !isDashboardGroup(targetGroup)) return false;
     var sourceGroup = getProjectListGroup(source);
+    if ((sourceGroup === 'recurring') !== (targetGroup === 'recurring')) return false;
     var target = targetId ? findProject(targetId) : null;
     if (targetId && (!target || getProjectListGroup(target) !== targetGroup)) return false;
     if (source.id === targetId && sourceGroup === targetGroup) return false;
@@ -1410,7 +1537,7 @@
   }
 
   function isDashboardGroup(groupName) {
-    return ['focus','later','hold','archived'].indexOf(groupName) >= 0;
+    return ['focus','later','hold','recurring','archived'].indexOf(groupName) >= 0;
   }
 
   function clearProjectDragState() {
@@ -1531,7 +1658,7 @@
   }
   function getProjectStateLabel(project) { if (project.done) return '완료'; if (project.onHold) return '보류'; return getImportanceLabel(project.importance); }
   function getProgress(project) { var total = project.subtasks.length; var done = project.subtasks.filter(function (task) { return task.done; }).length; return { total: total, done: done }; }
-  function getDueModeLabel(mode) { if (mode === 'ongoing') return '상시 진행'; if (mode === 'subtask') return '하위 업무 일정 기준'; return '특정 마감일'; }
+  function getDueModeLabel(mode) { if (mode === 'routine') return '반복 업무'; if (mode === 'ongoing') return '상시 진행'; if (mode === 'subtask') return '하위 업무 일정 기준'; return '특정 마감일'; }
   function compareSubtaskOrder(a, b, project) {
     return createdDayStamp(b.createdAt) - createdDayStamp(a.createdAt) ||
       dueStamp(getEffectiveSubtaskDue(a, project)) - dueStamp(getEffectiveSubtaskDue(b, project)) ||
@@ -1541,8 +1668,9 @@
   function getRoutineScheduleLabel(project) {
     var schedule = normalizeRoutineSchedule(project.routineSchedule, project.createdAt, project.calendarRoutine);
     var names = ['일', '월', '화', '수', '목', '금', '토'];
+    if (schedule.frequency === 'monthly') return '매달 ' + schedule.monthDay + '일 반복';
     var days = schedule.weekdays.map(function (day) { return names[day]; }).join('/');
-    return '캘린더 ' + (schedule.intervalWeeks === 2 ? '격주 ' : '매주 ') + days + ' 반복';
+    return (schedule.intervalWeeks === 2 ? '격주 ' : '매주 ') + days + ' 반복';
   }
   function getNextSubtaskDue(project) { var dates = project.subtasks.filter(function (task) { return !task.done && getEffectiveSubtaskDue(task, project); }).map(function (task) { return getEffectiveSubtaskDue(task, project); }).sort(); return dates[0] || ''; }
   function earliestDueStamp(project) { var stamps = []; if (project.dueMode === 'date' && project.dueDate) stamps.push(dueStamp(project.dueDate)); project.subtasks.forEach(function (task) { var due = getEffectiveSubtaskDue(task, project); if (!task.done && due) stamps.push(dueStamp(due)); }); return stamps.length ? Math.min.apply(Math, stamps) : Number.POSITIVE_INFINITY; }
