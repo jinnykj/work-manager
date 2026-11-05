@@ -22,10 +22,10 @@
     { accent: '#6366f1', soft: '#eef0ff', tint: 'rgba(99,102,241,0.12)' },
     { accent: '#fb7185', soft: '#fff1f4', tint: 'rgba(251,113,133,0.11)' }
   ];
-  var INTERN_START_DATE = '2026-06-18';
-  var INTERN_END_DATE = '2026-12-18';
+  var DEFAULT_INTERN_START_DATE = '2026-06-18';
+  var DEFAULT_INTERN_END_DATE = '2026-12-18';
   // Always open on the work board. The calendar remains available from the sidebar.
-  var state = { projects: [], feedbacks: [], page: 'tasks', search: '', expanded: {}, memoExpanded: {}, subtaskMemoExpanded: {}, quickEditOpen: {}, feedbackExpanded: {}, manualOrder: { focus: false, later: false, hold: false, recurring: false, archived: false }, calendarMonth: '', dragProjectId: null, focusTarget: null };
+  var state = { projects: [], feedbacks: [], page: 'tasks', search: '', expanded: {}, memoExpanded: {}, subtaskMemoExpanded: {}, quickEditOpen: {}, feedbackExpanded: {}, manualOrder: { focus: false, later: false, hold: false, recurring: false, archived: false }, calendarMonth: '', dragProjectId: null, focusTarget: null, internStart: DEFAULT_INTERN_START_DATE, internEnd: DEFAULT_INTERN_END_DATE, internEditing: false };
   var els = {};
   var pendingConfirm = null;
   var toastTimer = null;
@@ -129,6 +129,8 @@
       state.feedbacks = Array.isArray(parsed.feedbacks) ? parsed.feedbacks.map(normalizeFeedback) : [];
       var preferences = parsed.preferences || {};
       state.manualOrder = normalizeManualOrderPreference(preferences.manualOrder, preferences.sortMode === 'manual');
+      if (isDateStamp(preferences.internStart)) state.internStart = preferences.internStart;
+      if (isDateStamp(preferences.internEnd)) state.internEnd = preferences.internEnd;
       ensureProjectOrder();
       setStorageStatus('로컬 데이터 불러옴', false);
     } catch (error) {
@@ -236,7 +238,7 @@
       return;
     }
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: 11, projects: state.projects, feedbacks: state.feedbacks, preferences: { manualOrder: state.manualOrder } }));
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: 11, projects: state.projects, feedbacks: state.feedbacks, preferences: { manualOrder: state.manualOrder, internStart: state.internStart, internEnd: state.internEnd } }));
       setStorageStatus('로컬 저장 완료', false);
       if (message) showToast(message);
     } catch (error) {
@@ -759,13 +761,20 @@
     var copy = createElement('div', 'intern-progress-copy');
     copy.appendChild(createElement('span', 'pixel-kicker', 'INTERNSHIP QUEST'));
     copy.appendChild(createElement('h3', '', '인턴 기간 ' + progress.percentText + ' 진행 중'));
-    copy.appendChild(createElement('p', '', '2026.06.18부터 2026.12.18까지 · 전체 ' + progress.totalDays + '일 중 ' + progress.dayNumber + '일차 · D-' + progress.remainingDays));
+    copy.appendChild(createElement('p', '', formatDate(state.internStart) + '부터 ' + formatDate(state.internEnd) + '까지 · 전체 ' + progress.totalDays + '일 중 ' + progress.dayNumber + '일차 · D-' + progress.remainingDays));
+    if (state.internEditing) copy.appendChild(buildInternPeriodForm());
+    else {
+      var editButton = createElement('button', 'button secondary compact intern-period-edit', '기간 수정');
+      editButton.type = 'button';
+      editButton.addEventListener('click', function () { state.internEditing = true; render(); });
+      copy.appendChild(editButton);
+    }
 
     var meterWrap = createElement('div', 'intern-progress-meter-wrap');
     var meterTop = createElement('div', 'intern-progress-meter-top');
-    meterTop.appendChild(createElement('span', '', '6월 18일'));
+    meterTop.appendChild(createElement('span', '', formatMonthDay(state.internStart)));
     meterTop.appendChild(createElement('strong', '', progress.percentText));
-    meterTop.appendChild(createElement('span', '', '12월 18일'));
+    meterTop.appendChild(createElement('span', '', formatMonthDay(state.internEnd)));
     var meter = createElement('div', 'intern-progress-meter');
     meter.appendChild(createElement('span', 'intern-progress-fill'));
     meterWrap.appendChild(meterTop);
@@ -775,9 +784,52 @@
     card.appendChild(meterWrap);
   }
 
+  function buildInternPeriodForm() {
+    var form = createElement('form', 'intern-period-form');
+    var startField = createElement('label', 'field');
+    startField.appendChild(createElement('span', '', '인턴 시작일'));
+    var startInput = createElement('input');
+    startInput.type = 'date';
+    startInput.required = true;
+    startInput.value = state.internStart;
+    startField.appendChild(startInput);
+    var endField = createElement('label', 'field');
+    endField.appendChild(createElement('span', '', '인턴 종료일'));
+    var endInput = createElement('input');
+    endInput.type = 'date';
+    endInput.required = true;
+    endInput.value = state.internEnd;
+    endField.appendChild(endInput);
+    var actions = createElement('div', 'intern-period-actions');
+    var cancel = createElement('button', 'button secondary compact', '취소');
+    cancel.type = 'button';
+    cancel.addEventListener('click', function () { state.internEditing = false; render(); });
+    var submit = createElement('button', 'button primary compact', '저장');
+    submit.type = 'submit';
+    actions.appendChild(cancel);
+    actions.appendChild(submit);
+    form.appendChild(startField);
+    form.appendChild(endField);
+    form.appendChild(actions);
+    form.addEventListener('submit', function (event) {
+      event.preventDefault();
+      if (!isDateStamp(startInput.value) || !isDateStamp(endInput.value)) { showToast('시작일과 종료일을 입력해 주세요.'); return; }
+      if (startInput.value > endInput.value) { showToast('종료일은 시작일 이후여야 합니다.'); return; }
+      state.internStart = startInput.value;
+      state.internEnd = endInput.value;
+      state.internEditing = false;
+      saveState('인턴 기간을 저장했습니다.');
+      render();
+    });
+    return form;
+  }
+
+  function isDateStamp(value) { return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(new Date(value + 'T00:00:00').getTime()); }
+  function formatMonthDay(value) { var date = new Date(value + 'T00:00:00'); return (date.getMonth() + 1) + '월 ' + date.getDate() + '일'; }
+
   function getInternProgress() {
-    var start = new Date(INTERN_START_DATE + 'T00:00:00');
-    var end = new Date(INTERN_END_DATE + 'T00:00:00');
+    var start = new Date(state.internStart + 'T00:00:00');
+    var end = new Date(state.internEnd + 'T00:00:00');
     var now = new Date();
     var today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     var totalDays = Math.max(1, Math.round((end.getTime() - start.getTime()) / 86400000) + 1);

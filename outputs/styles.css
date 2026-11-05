@@ -2007,6 +2007,25 @@ body {
   line-height: 1.45;
 }
 
+.intern-period-edit {
+  justify-self: start;
+  margin-top: 4px;
+}
+
+.intern-period-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 10px;
+  margin-top: 6px;
+}
+
+.intern-period-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 .intern-progress-meter-wrap {
   min-width: 0;
   display: grid;
